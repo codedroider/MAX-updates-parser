@@ -1,4 +1,4 @@
-name: Download Apps to Release
+name: Download & Release
 
 on:
   schedule:
@@ -29,8 +29,8 @@ jobs:
           const DOWNLOAD_DIR = './downloads';
           fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
 
-          async function downloadBySpan(page, spanText, baseName) {
-            const locator = page.locator(`a:has(span:text-is("${spanText}")):visible`).first();
+          async function downloadByText(page, text, baseName) {
+            const locator = page.locator(`a:has-text("${text}"):visible, button:has-text("${text}"):visible`).first();
             await locator.waitFor({ state: 'visible', timeout: 15000 });
 
             const [download] = await Promise.all([
@@ -48,14 +48,16 @@ jobs:
 
           (async () => {
             const browser = await chromium.launch();
-            const page = await browser.newPage();
+            const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 
             await page.goto('https://download.max.ru/#android', { waitUntil: 'networkidle' });
-            await downloadBySpan(page, 'Скачать приложение', 'max-android');
+            await downloadByText(page, 'Скачать приложение', 'max-android');
 
             await page.goto('https://download.max.ru/#desktop', { waitUntil: 'networkidle' });
-            await downloadBySpan(page, 'Windows', 'max-windows');
-            await downloadBySpan(page, 'macOS', 'max-macos');
+            await page.reload({ waitUntil: 'networkidle' });
+
+            await downloadByText(page, 'Windows', 'max-windows');
+            await downloadByText(page, 'macOS', 'max-macos');
 
             await browser.close();
           })();
