@@ -1,0 +1,81 @@
+name: Download Apps to Release
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  download-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Node.js and Playwright
+        run: |
+          npm init -y
+          npm install playwright
+          npx playwright install chromium --with-deps
+
+      - name: Navigate to links and download files
+        run: |
+          cat << 'EOF' > download.js
+          const { chromium } = require('playwright');
+          const path = require('path');
+          const fs = require('fs');
+
+          const DOWNLOAD_DIR = './downloads';
+          fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
+
+          async function downloadBySpan(page, spanText, baseName) {
+            const locator = page.locator(`a:has(span:text-is("${spanText}"))`).first();
+            await locator.waitFor({ state: 'visible', timeout: 15000 });
+
+            const [download] = await Promise.all([
+              page.waitForEvent('download'),
+              locator.click()
+            ]);
+
+            const ext = path.extname(download.suggestedFilename()) || '';
+            const finalPath = path.join(DOWNLOAD_DIR, `${baseName}${ext}`);
+
+            await download.saveAs(finalPath);
+            console.log(`Saved: ${finalPath} (original: ${download.suggestedFilename()})`);
+          }
+
+          (async () => {
+            const browser = await chromium.launch();
+            const page = await browser.newPage();
+
+            await page.goto('https://download.max.ru/#android', { waitUntil: 'networkidle' });
+            await downloadBySpan(page, 'Скачать приложение', 'max-android');
+
+            await page.goto('https://download.max.ru/#desktop', { waitUntil: 'networkidle' });
+            await downloadBySpan(page, 'Windows', 'max-windows');
+            await downloadBySpan(page, 'macOS', 'max-macos');
+
+            await browser.close();
+          })();
+          EOF
+          node download.js
+
+      - name: Publish updated files to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create latest --title "Latest Releases" --notes "Automatic build update" || true
+
+          EXISTING_ASSETS=$(gh release view latest --json assets --jq '.assets[] | "\(.name) \(.digest)"' || echo "")
+
+          for file in ./downloads/*; do
+            filename=$(basename "$file")
+            local_hash="sha256:$(sha256sum "$file" | awk '{print $1}')"
+
+            if echo "$EXISTING_ASSETS" | grep -qF "$filename $local_hash"; then
+              echo "Skipping $filename: version has not changed."
+            else
+              echo "Uploading $filename: new version detected."
+              gh release upload latest "$file" --clobber
+            fi
+          done
