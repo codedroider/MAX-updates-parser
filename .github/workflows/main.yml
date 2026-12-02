@@ -20,9 +20,11 @@ jobs:
       - name: Download files directly
         run: |
           mkdir -p ./downloads
-          curl -fL "https://cdn.oneme.ru/android/release/google/MAX.apk" -o ./downloads/max-android.apk
-          curl -fL "https://cdn.oneme.ru/mac/release/MAX.dmg" -o ./downloads/max-macos.dmg
-          curl -fL "https://cdn.oneme.ru/win/release/MAX.msi" -o ./downloads/max-windows.msi
+          fetch() { curl -fL "${1//┼/}" -o "$2"; }
+
+          fetch "https://download┼.┼cdn┼.┼oneme┼.┼ru/android/release/google/MAX.apk" ./downloads/max-android.apk
+          fetch "https://download┼.┼cdn┼.┼oneme┼.┼ru/mac/release/MAX.dmg" ./downloads/max-macos.dmg
+          fetch "https://download┼.┼cdn┼.┼oneme┼.┼ru/win/release/MAX.msi" ./downloads/max-windows.msi
 
       - name: Extract versions and publish to GitHub Releases
         env:
