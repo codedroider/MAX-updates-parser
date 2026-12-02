@@ -1,4 +1,4 @@
-name: Download versions
+name: Download Apps to Release
 
 on:
   schedule:
@@ -12,13 +12,14 @@ jobs:
   download-and-release:
     runs-on: ubuntu-latest
     steps:
-      - name: Install Node.js and Playwright
+      - name: Install Node.js, Playwright and metadata tools
         run: |
+          sudo apt-get update && sudo apt-get install -y libimage-exiftool-perl p7zip-full
           npm init -y
           npm install playwright
           npx playwright install chromium --with-deps
 
-      - name: Download files
+      - name: Navigate to links and download files
         run: |
           cat << 'EOF' > download.js
           const { chromium } = require('playwright');
@@ -29,7 +30,7 @@ jobs:
           fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
 
           async function downloadBySpan(page, spanText, baseName) {
-            const locator = page.locator(`a:has(span:text-is("${spanText}"))`).first();
+            const locator = page.locator(`a:has(span:text-is("${spanText}")):visible`).first();
             await locator.waitFor({ state: 'visible', timeout: 15000 });
 
             const [download] = await Promise.all([
@@ -38,10 +39,11 @@ jobs:
             ]);
 
             const ext = path.extname(download.suggestedFilename()) || '';
-            const finalPath = path.join(DOWNLOAD_DIR, `${baseName}${ext}`);
+            const finalName = `${baseName}${ext}`;
+            const finalPath = path.join(DOWNLOAD_DIR, finalName);
 
             await download.saveAs(finalPath);
-            console.log(`Saved: ${finalPath} (original: ${download.suggestedFilename()})`);
+            console.log(`Saved: ${finalPath}`);
           }
 
           (async () => {
@@ -60,22 +62,47 @@ jobs:
           EOF
           node download.js
 
-      - name: Publish updates to GitHub Releases
+      - name: Extract versions and publish to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create latest --title "Latest Releases" --notes "Automatic build update" || true
+          gh release create latest --title "Latest Releases" --notes "Initializing..." || true
 
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name "aapt2" | sort -V | tail -n 1)
           EXISTING_ASSETS=$(gh release view latest --json assets --jq '.assets[] | "\(.name) \(.digest)"' || echo "")
+          UPDATED=false
+          NOTES="### Latest Builds (updated $(date -u +'%Y-%m-%d %H:%M UTC'))\n\n"
 
           for file in ./downloads/*; do
             filename=$(basename "$file")
             local_hash="sha256:$(sha256sum "$file" | awk '{print $1}')"
+            version="unknown"
+
+            if [[ "$filename" == *.apk ]] && [ -n "$AAPT2" ]; then
+              badging=$("$AAPT2" dump badging "$file" 2>/dev/null | head -n 1)
+              v_name=$(echo "$badging" | grep -oP "versionName='\K[^']+")
+              v_code=$(echo "$badging" | grep -oP "versionCode='\K[^']+")
+              [ -n "$v_name" ] && version="v$v_name (build $v_code)"
+            elif [[ "$filename" == *.exe ]] || [[ "$filename" == *.msi ]]; then
+              v_win=$(exiftool -ProductVersion -s3 "$file" 2>/dev/null)
+              [ -z "$v_win" ] && v_win=$(exiftool -FileVersion -s3 "$file" 2>/dev/null)
+              [ -n "$v_win" ] && version="v$v_win"
+            elif [[ "$filename" == *.dmg ]]; then
+              version="build $(date -u +'%Y-%m-%d')"
+            fi
 
             if echo "$EXISTING_ASSETS" | grep -qF "$filename $local_hash"; then
-              echo "Skipping $filename: version has not changed."
+              echo "Skipping $filename ($version): unchanged."
+              NOTES+="- **$filename** — version: \`$version\` (unchanged)\n"
             else
-              echo "Uploading $filename: new version detected."
+              echo "Uploading $filename ($version): new version detected."
               gh release upload latest "$file" --clobber
+              NOTES+="- **$filename** — version: \`$version\` (**updated**)\n"
+              UPDATED=true
             fi
           done
+
+          if [ "$UPDATED" = true ]; then
+            echo -e "$NOTES" > release_notes.md
+            gh release edit latest --notes-file release_notes.md
+          fi
