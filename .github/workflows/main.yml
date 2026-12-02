@@ -1,4 +1,4 @@
-name: Download Apps to Release
+name: Download versions
 
 on:
   schedule:
@@ -18,7 +18,7 @@ jobs:
           npm install playwright
           npx playwright install chromium --with-deps
 
-      - name: Navigate to links and download files
+      - name: Download files
         run: |
           cat << 'EOF' > download.js
           const { chromium } = require('playwright');
@@ -60,7 +60,7 @@ jobs:
           EOF
           node download.js
 
-      - name: Publish updated files to GitHub Releases
+      - name: Publish updates to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
