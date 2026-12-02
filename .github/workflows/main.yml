@@ -1,4 +1,4 @@
-name: Download & Release
+name: Download Apps to Release
 
 on:
   schedule:
@@ -7,27 +7,28 @@ on:
 
 permissions:
   contents: write
-  
+
 jobs:
   download-and-release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - name: Install metadata tools
-        run: sudo apt-get update && sudo apt-get install -y libimage-exiftool-perl
+        run: sudo apt-get update && sudo apt-get install -y libimage-exiftool-perl msitools p7zip-full
 
       - name: Download files directly
         run: |
           mkdir -p ./downloads
-          curl -fL "https://download.cdn.oneme.ru/android/release/google/MAX.apk" -o ./downloads/max-android.apk
-          curl -fL "https://download.cdn.oneme.ru/mac/release/MAX.dmg" -o ./downloads/max-macos.dmg
-          curl -fL "https://download.cdn.oneme.ru/win/release/MAX.msi" -o ./downloads/max-windows.msi
+          curl -fL "https://cdn.oneme.ru/android/release/google/MAX.apk" -o ./downloads/max-android.apk
+          curl -fL "https://cdn.oneme.ru/mac/release/MAX.dmg" -o ./downloads/max-macos.dmg
+          curl -fL "https://cdn.oneme.ru/win/release/MAX.msi" -o ./downloads/max-windows.msi
 
       - name: Extract versions and publish to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create latest --title "Latest Releases" --notes "Initializing..." || true
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Latest Releases" --notes "Initializing..."
 
           AAPT2=$(find "$ANDROID_HOME/build-tools" -name "aapt2" | sort -V | tail -n 1)
           EXISTING_ASSETS=$(gh release view latest --json assets --jq '.assets[] | "\(.name) \(.digest)"' || echo "")
